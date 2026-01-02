@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<title>Akıllı Matematik Oyunu</title>
+
+<!-- Grafik -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<!-- PDF -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+body{
+  margin:0;
+  font-family:Arial;
+  background:#0d1117;
+  color:#c9d1d9;
+}
+header{
+  background:#161b22;
+  padding:15px;
+  text-align:center;
+  font-size:22px;
+}
+.card{
+  background:#161b22;
+  margin:15px;
+  padding:15px;
+  border-radius:10px;
+}
+button{
+  background:#238636;
+  border:none;
+  color:white;
+  padding:10px;
+  margin:5px;
+  border-radius:6px;
+  cursor:pointer;
+}
+input{
+  padding:8px;
+  width:100%;
+  margin:5px 0;
+}
+.badge{
+  display:inline-block;
+  padding:10px;
+  margin:5px;
+  background:#238636;
+  border-radius:6px;
+  animation:pop .5s;
+}
+@keyframes pop{
+  from{transform:scale(0)}
+  to{transform:scale(1)}
+}
+</style>
+</head>
+
+<body>
+<header>🧠 Akıllı Matematik Oyunu</header>
+
+<!-- SESLER -->
+<audio id="correctSound" src="correct.mp3"></audio>
+<audio id="wrongSound" src="wrong.mp3"></audio>
+
+<!-- MENÜ -->
+<div id="menu" class="card">
+  <input id="profileName" placeholder="Profil adı">
+  <button onclick="createProfile()">👤 Profil Oluştur</button>
+
+  <h3>🎯 Aşama Seç</h3>
+  <button onclick="startStage('toplama')">➕ Toplama</button>
+  <button onclick="startStage('cikarma')">➖ Çıkarma</button>
+  <button onclick="startStage('carpma')">✖️ Çarpma</button>
+  <button onclick="startStage('bolme')">➗ Bölme</button>
+  <button onclick="startStage('mixed')">🔀 Karışık</button>
+
+  <button onclick="toggleSound()">🔊 / 🔇 Ses</button>
+  <button onclick="showBadges()">🏅 Rozetlerim</button>
+</div>
+
+<!-- OYUN -->
+<div id="game" class="card" style="display:none">
+  <h2 id="question"></h2>
+  <input id="answer" type="number">
+  ⏱️ <span id="time">30</span>
+  <br><br>
+  <button onclick="submitAnswer()">Cevapla</button>
+</div>
+
+<!-- SONUÇ -->
+<div id="result" class="card" style="display:none">
+  <p id="summary"></p>
+  <canvas id="chart"></canvas>
+  <br>
+  <button onclick="makePDF()">📄 PDF</button>
+  <button onclick="showMistakes()">📕 Hata Defteri</button>
+  <button onclick="retryMistakes()">🔁 Hataları Çöz</button>
+  <button onclick="backMenu()">Menü</button>
+</div>
+
+<!-- ROZETLER -->
+<div id="badgeScreen" class="card" style="display:none"></div>
+
+<script>
+/* ================= PROFİL ================= */
+let profiles = JSON.parse(localStorage.getItem("profiles")) || {};
+let activeProfile = null;
+
+function createProfile(){
+  let name = profileName.value;
+  if(!name) return alert("Profil adı gir");
+  profiles[name]={badges:[],mistakes:[]};
+  activeProfile=name;
+  saveProfiles();
+  alert("Profil oluşturuldu");
+}
+
+function saveProfiles(){
+  localStorage.setItem("profiles",JSON.stringify(profiles));
+}
+
+/* ================= OYUN ================= */
+let stage="", correct=0, wrong=0, index=0;
+let timer, timeLeft=30;
+let currentQ;
+let soundOn=true;
+let mistakes=[];
+
+function toggleSound(){ soundOn=!soundOn }
+
+function startStage(s){
+  if(!activeProfile) return alert("Profil oluştur");
+  stage=s;
+  correct=wrong=index=0;
+  mistakes=[];
+  show("game");
+  nextQuestion();
+}
+
+function nextQuestion(){
+  if(index>=30){ endGame(); return; }
+  currentQ = generateQuestion();
+  question.innerText = `${currentQ.a} ${currentQ.op} ${currentQ.b} = ?`;
+  answer.value="";
+  timeLeft=30;
+  time.innerText=timeLeft;
+  clearInterval(timer);
+  timer=setInterval(()=>{
+    timeLeft--;
+    time.innerText=timeLeft;
+    if(timeLeft<=0) submitAnswer(true);
+  },1000);
+}
+
+function submitAnswer(timeout=false){
+  clearInterval(timer);
+  let val = parseInt(answer.value);
+  let ok = !timeout && val===currentQ.ans;
+
+  if(ok){
+    correct++;
+    if(soundOn) correctSound.play();
+  }else{
+    wrong++;
+    if(soundOn) wrongSound.play();
+    mistakes.push(currentQ);
+  }
+
+  index++;
+  nextQuestion();
+}
+
+/* ================= SORU ÜRETİMİ ================= */
+function generateQuestion(){
+  let a,b,op;
+  if(stage==="toplama"){ a=r(10,999); b=r(10,999); op="+"; }
+  if(stage==="cikarma"){ a=r(10,99); b=r(10,99); if(b>a)[a,b]=[b,a]; op="-"; }
+  if(stage==="carpma"){ a=r(2,12); b=r(2,12); op="*"; }
+  if(stage==="bolme"){ b=r(2,12); a=b*r(2,12); op="/"; }
+  if(stage==="mixed"){
+    let s=["toplama","cikarma","carpma","bolme"][r(0,3)];
+    stage=s; return generateQuestion();
+  }
+  return {a,b,op,ans:eval(a+op+b)};
+}
+
+/* ================= SON ================= */
+function endGame(){
+  show("result");
+  let percent = Math.round(correct/30*100);
+  summary.innerText=`Doğru:${correct} Yanlış:${wrong} Başarı:%${percent}`;
+  giveBadge(percent);
+
+  new Chart(chart,{
+    type:"bar",
+    data:{labels:["Doğru","Yanlış"],
+    datasets:[{data:[correct,wrong]}]}
+  });
+}
+
+/* ================= ROZET ================= */
+function giveBadge(p){
+  let b=null;
+  if(p>=95) b="🥇 Altın";
+  else if(p>=80) b="🥈 Gümüş";
+  else if(p>=60) b="🥉 Bronz";
+  if(b && !profiles[activeProfile].badges.includes(b)){
+    profiles[activeProfile].badges.push(b);
+    saveProfiles();
+  }
+}
+
+function showBadges(){
+  show("badgeScreen");
+  badgeScreen.innerHTML="<h3>🏅 Rozetler</h3>";
+  profiles[activeProfile]?.badges.forEach(b=>{
+    badgeScreen.innerHTML+=`<div class="badge">${b}</div>`;
+  });
+}
+
+/* ================= HATA ================= */
+function showMistakes(){
+  alert(mistakes.map(m=>`${m.a}${m.op}${m.b}=${m.ans}`).join("\n")||"Hata yok");
+}
+function retryMistakes(){
+  if(!mistakes.length) return alert("Hata yok");
+  let m=mistakes.shift();
+  let a=prompt(`${m.a} ${m.op} ${m.b} = ?`);
+  alert(parseInt(a)==m.ans?"Doğru":"Yanlış");
+}
+
+/* ================= PDF ================= */
+function makePDF(){
+  const {jsPDF}=window.jspdf;
+  let d=new jsPDF();
+  d.text("Matematik Oyun Raporu",20,20);
+  d.text(`Profil: ${activeProfile}`,20,40);
+  d.text(`Doğru: ${correct} Yanlış: ${wrong}`,20,50);
+  d.save("rapor.pdf");
+}
+
+/* ================= YARDIMCI ================= */
+function show(id){
+  ["menu","game","result","badgeScreen"]
+  .forEach(x=>document.getElementById(x).style.display="none");
+  document.getElementById(id).style.display="block";
+}
+function backMenu(){ show("menu"); }
+function r(a,b){ return Math.floor(Math.random()*(b-a+1))+a; }
+</script>
+</body>
+</html>
